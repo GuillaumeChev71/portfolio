@@ -99,7 +99,8 @@ export default function DarkVeil({
 
     const renderer = new Renderer({
       dpr: Math.min(window.devicePixelRatio, 1.5),
-      canvas
+      canvas,
+      powerPreference: 'low-power'
     });
 
     const gl = renderer.gl;
@@ -133,19 +134,23 @@ export default function DarkVeil({
 
     const start = performance.now();
     let frame = 0;
+    let lastRender = 0;
+    const FRAME_INTERVAL = 1000 / 30;
 
-    const loop = () => {
-      program.uniforms.uTime.value = ((performance.now() - start) / 1000) * speed;
+    const loop = (now: number) => {
+      frame = requestAnimationFrame(loop);
+      if (now - lastRender < FRAME_INTERVAL) return;
+      lastRender = now;
+      program.uniforms.uTime.value = ((now - start) / 1000) * speed;
       program.uniforms.uHueShift.value = hueShift;
       program.uniforms.uNoise.value = noiseIntensity;
       program.uniforms.uScan.value = scanlineIntensity;
       program.uniforms.uScanFreq.value = scanlineFrequency;
       program.uniforms.uWarp.value = warpAmount;
       renderer.render({ scene: mesh });
-      frame = requestAnimationFrame(loop);
     };
 
-    loop();
+    frame = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(frame);
