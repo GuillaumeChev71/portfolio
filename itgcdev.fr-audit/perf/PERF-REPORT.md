@@ -72,3 +72,68 @@ mobile 390px, blog mobile, article mobile, toutes en pleine page).
   qu'en production.
 - Optionnel : ré-encoder `sarl.mp4` (33 Mo) en ~5–8 Mo, ou l'héberger sur R2 comme l'autre vidéo.
 - Relancer un vrai PageSpeed Insights sur https://itgcdev.fr/ en production pour confirmer le score mobile.
+
+---
+
+# Rapport perf — ronde 2 (branche `vibe/perf-pagespeed-round2`)
+
+Référence : [PageSpeed Insights mobile du 30/11](https://pagespeed.web.dev/analysis/https-itgcdev-fr/5ruhec4yeknwv02lkgru3t?form_factor=mobile)
+(moteur Lighthouse 13.6.0, Moto G Power, Slow 4G).
+
+Objectif : idem — améliorer le score **sans aucun changement d'interface**.
+
+## Diagnostic PSI mobile (avant ronde 2)
+
+| Métrique | Valeur | Commentaire |
+|---|---|---|
+| Performance | **52** | FCP 0,9 s, **LCP 3,6 s**, **TBT 28 560 ms**, CLS 0, SI 9,1 s |
+| Main-thread work | **40,5 s** | dont « Other » 39,6 s ; 20 long tasks de 212–309 ms |
+
+Deux causes racines :
+
+1. **TBT** : deux boucles `requestAnimationFrame` plein écran tournent en continu à 60 fps — le shader
+   WebGL `DarkVeil` (fragment CPPN lourd, rendu en logiciel dans le labo) et le drift du
+   `CircularCarousel` (8 écritures de style/frame). Les long tasks répétés sur 30 s sont dans le chunk
+   du carrousel.
+2. **LCP 3,6 s** : l'avatar (`/logo.png`, élément LCP) n'est **pas dans le HTML initial** (Radix
+   `AvatarImage` ne rend le `<img>` qu'après chargement côté client) → délai de chargement 1 590 ms
+   + délai de rendu 730 ms. PSI recommande `fetchpriority=high`.
+
+## Changements (aucun impact visuel)
+
+- `src/components/DarkVeil.tsx` : boucle limitée à **~30 fps** (une frame sur deux est sautée ;
+  `uTime` reste calculé sur le temps réel → vitesse d'animation strictement identique, chaque frame
+  rendue est pixel-identique). `powerPreference: 'low-power'` sur le renderer WebGL.
+- `src/components/CircularCarousel.jsx` : pendant le drift, `render()` (écritures de styles) est
+  limité à **~30 fps** ; plein régime conservé pendant le drag et l'intro (interactivité inchangée).
+  L'angle reste calculé en `dt` réel → trajectoire identique.
+- `src/app/layout.tsx` : `<link rel="preload" as="image" href="/logo.png" fetchPriority="high" />` →
+  l'élément LCP est téléchargé dès le HTML initial, avant hydration.
+- `src/app/page.tsx` : `fetchPriority="high"` sur l'`AvatarImage`.
+
+Aucun pixel modifié : pas de changement de markup visible (seul un `<link>` non visible ajouté dans le
+`<head>`), le carrousel reste en SSR, et les deux animations restent temporelles (mêmes frames,
+moins souvent).
+
+## Vérifications
+
+- `pnpm build` ✔, `pnpm lint` ✔, `pnpm exec tsc --noEmit` ✔
+- `out/index.html` : `<link rel="preload" as="image" href="/logo.png" fetchPriority="high"/>` présent
+  dans le `<head>` ; First Load JS home inchangé (193 Ko)
+- Labo local indisponible pour une mesure Lighthouse (pas de GPU/navigateur dans le bac à sable,
+  comme en ronde 1) : à confirmer par un nouveau PageSpeed Insights en production.
+
+## Gain attendu (PSI mobile)
+
+- TBT : les deux boucles passant de 60 → 30 fps divisent par ~2 le temps main-thread consacré aux
+  long tasks récurrents (le poste « Other » de 39,6 s).
+- LCP : preload + fetchpriority=high suppriment le délai de découverte de 1,59 s → LCP attendu
+  proche du FCP (~1 s).
+
+## Reste à faire (hors repo ou hors contrainte « 0 pixel »)
+
+- Cache : PSI observe un TTL de 7 j sur les chunks hashés (le `.htaccess` vise 1 an immutable) →
+  vérifier côté Hostinger que les `Header set` sont bien appliqués.
+- Images carrousel (19 Ko d'économies PSI) : redimensionner les logos 400–554 px vers ~320 px
+  (affichés en 158 px) — à ne faire que si l'on accepte un rééchantillonnage des fichiers.
+- `sarl.mp4` (33 Mo) : ré-encodage ou migration R2 (inchangé ici pour préserver les pixels).

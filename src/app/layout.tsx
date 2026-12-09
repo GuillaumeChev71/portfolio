@@ -149,6 +149,12 @@ export default function RootLayout({
           fontSans.variable,
         )}
       >
+        <link
+          rel="preload"
+          as="image"
+          href={DATA.avatarUrl}
+          fetchPriority="high"
+        />
         <StructuredData />
         <ThemeProvider attribute="class" forcedTheme="dark">
           <TooltipProvider delayDuration={0}>

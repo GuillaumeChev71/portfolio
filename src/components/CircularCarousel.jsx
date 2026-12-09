@@ -225,6 +225,7 @@ const CircularCarousel = ({
     pitch: 0,
     intro: null,
     introDone: false,
+    lastRender: 0,
     holdUntil: 0,
     stepAt: 0,
     suppressClick: false,
@@ -599,7 +600,11 @@ const CircularCarousel = ({
         : 1 / 60;
       state.last = now;
       const busy = advance(s, dt, now);
-      render(s, now);
+      const interactive = state.drag || state.intro;
+      if (interactive || now - state.lastRender >= 1000 / 30) {
+        state.lastRender = now;
+        render(s, now);
+      }
       if (busy && visible && !document.hidden)
         raf = requestAnimationFrame(frame);
       else state.last = 0;
